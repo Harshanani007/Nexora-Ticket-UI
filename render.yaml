@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: nexora-ticketing-web
+    runtime: static
+    region: singapore
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://YOUR-BACKEND-URL.onrender.com
+
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
