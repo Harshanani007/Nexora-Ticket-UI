@@ -8,8 +8,7 @@ services:
 
     envVars:
       - key: VITE_API_BASE_URL
-        value: https://YOUR-BACKEND-URL.onrender.com
-
+        value: https://nexora-ticketing-api.onrender.com
     routes:
       - type: rewrite
         source: /*
