@@ -124,11 +124,12 @@ function TicketInventory({ tickets, onRefresh, onImport, onActivate, onCancel, o
   });
 
   useEffect(() => {
-    const visible = new Set(filtered.map(ticket => ticket.ticketNumber));
+    const visible = new Set(filtered.filter(ticket => ticket.status === 'UNISSUED').map(ticket => ticket.ticketNumber));
     setSelected(previous => new Set([...previous].filter(ticketNumber => visible.has(ticketNumber))));
   }, [query, status, tickets]);
 
-  const allFilteredSelected = filtered.length > 0 && filtered.every(ticket => selected.has(ticket.ticketNumber));
+  const eligible = filtered.filter(ticket => ticket.status === 'UNISSUED');
+  const allFilteredSelected = eligible.length > 0 && eligible.every(ticket => selected.has(ticket.ticketNumber));
 
   function toggleTicket(ticketNumber) {
     setSelected(previous => {
@@ -142,8 +143,8 @@ function TicketInventory({ tickets, onRefresh, onImport, onActivate, onCancel, o
   function toggleAllFiltered() {
     setSelected(previous => {
       const next = new Set(previous);
-      if (allFilteredSelected) filtered.forEach(ticket => next.delete(ticket.ticketNumber));
-      else filtered.forEach(ticket => next.add(ticket.ticketNumber));
+      if (allFilteredSelected) eligible.forEach(ticket => next.delete(ticket.ticketNumber));
+      else eligible.forEach(ticket => next.add(ticket.ticketNumber));
       return next;
     });
   }
@@ -151,7 +152,7 @@ function TicketInventory({ tickets, onRefresh, onImport, onActivate, onCancel, o
   async function deleteSelected() {
     if (!selected.size) return;
     const count = selected.size;
-    if (!window.confirm(`Permanently delete ${count} selected ticket${count === 1 ? '' : 's'} from the database? This cannot be undone.`)) return;
+    if (!window.confirm(`Permanently delete ${count} selected unissued ticket${count === 1 ? '' : 's'} from the database? This cannot be undone.`)) return;
     setDeleting(true);
     setActionError('');
     try {
@@ -195,9 +196,9 @@ function TicketInventory({ tickets, onRefresh, onImport, onActivate, onCancel, o
       {activationTicket && <section className="panel activate-panel"><div className="panel-heading"><div><h2>Activate {activationTicket}</h2><p>Confirm that payment has been received before activation.</p></div><button className="quiet-button" onClick={() => setActivationTicket('')}>✕</button></div><form className="activation-form" onSubmit={activateSubmit}><label>Payment reference / counter note<input value={paymentReference} onChange={e => setPaymentReference(e.target.value)} placeholder="e.g. CASH-COUNTER-01 or UPI reference" /></label><button className="primary-button">Confirm payment & activate</button></form></section>}
       {actionError && <div className="inline-error wide-error">{actionError}</div>}
       <section className="panel inventory-panel">
-        <div className="inventory-toolbar"><div><h2>All tickets <span className="count-chip">{filtered.length}</span></h2><p>Serial number is a lookup reference, not proof of validity.</p></div><div className="inventory-toolbar-actions"><div className="filter-tools"><input className="search-input" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search ticket / batch…" /><select value={status} onChange={e => setStatus(e.target.value)}><option value="ALL">All statuses</option><option value="UNISSUED">Unissued</option><option value="ACTIVE">Active</option><option value="REDEEMED">Redeemed</option><option value="CANCELLED">Cancelled</option></select></div><button className="small-danger delete-selected-button" disabled={!selected.size || deleting} onClick={deleteSelected}>{deleting ? 'Deleting…' : `Delete selected (${selected.size})`}</button></div></div>
-        <div className="table-wrap"><table><thead><tr><th className="selection-column"><input type="checkbox" aria-label="Select all filtered tickets" checked={allFilteredSelected} disabled={!filtered.length} onChange={toggleAllFiltered} /></th><th>Ticket number</th><th>Type</th><th>Face value</th><th>Status</th><th>Payment reference</th><th>Entry / action</th></tr></thead><tbody>
-          {filtered.map(ticket => <tr key={ticket.ticketNumber} className={selected.has(ticket.ticketNumber) ? 'selected-row' : ''}><td className="selection-column"><input type="checkbox" aria-label={`Select ${ticket.ticketNumber}`} checked={selected.has(ticket.ticketNumber)} onChange={() => toggleTicket(ticket.ticketNumber)} /></td><td><strong className="mono">{ticket.ticketNumber}</strong><small>{ticket.batchId}</small></td><td>{ticket.ticketType}</td><td>{money(ticket.faceValueInr)}</td><td><StatusPill status={ticket.status} /></td><td>{ticket.paymentReference || '—'}</td><td>{ticket.status === 'UNISSUED' ? <button className="small-primary" onClick={() => { setActivationTicket(ticket.ticketNumber); setActionError(''); }}>Activate</button> : ticket.status === 'ACTIVE' ? <button className="small-danger" onClick={() => onCancel(ticket.ticketNumber)}>Cancel</button> : <span className="muted">{ticket.status === 'REDEEMED' ? `Scanned ${formatDate(ticket.redeemedAt)}` : '—'}</span>}</td></tr>)}
+        <div className="inventory-toolbar"><div><h2>All tickets <span className="count-chip">{filtered.length}</span></h2><p>Only unissued tickets can be deleted. Select all applies to matching unissued tickets.</p></div><div className="inventory-toolbar-actions"><div className="filter-tools"><input className="search-input" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search ticket / batch…" /><select value={status} onChange={e => setStatus(e.target.value)}><option value="ALL">All statuses</option><option value="UNISSUED">Unissued</option><option value="ACTIVE">Active</option><option value="REDEEMED">Redeemed</option><option value="CANCELLED">Cancelled</option></select></div><button className="small-danger delete-selected-button" disabled={!selected.size || deleting} onClick={deleteSelected}>{deleting ? 'Deleting…' : `Delete selected (${selected.size})`}</button></div></div>
+        <div className="table-wrap"><table><thead><tr><th className="selection-column"><input type="checkbox" aria-label="Select all matching unissued tickets" checked={allFilteredSelected} disabled={!eligible.length || deleting} onChange={toggleAllFiltered} /></th><th>Ticket number</th><th>Type</th><th>Face value</th><th>Status</th><th>Payment reference</th><th>Entry / action</th></tr></thead><tbody>
+          {filtered.map(ticket => <tr key={ticket.ticketNumber} className={selected.has(ticket.ticketNumber) ? 'selected-row' : ''}><td className="selection-column"><input type="checkbox" aria-label={`Select ${ticket.ticketNumber}`} checked={selected.has(ticket.ticketNumber) && ticket.status === 'UNISSUED'} disabled={ticket.status !== 'UNISSUED' || deleting} onChange={() => toggleTicket(ticket.ticketNumber)} /></td><td><strong className="mono">{ticket.ticketNumber}</strong><small>{ticket.batchId}</small></td><td>{ticket.ticketType}</td><td>{money(ticket.faceValueInr)}</td><td><StatusPill status={ticket.status} /></td><td>{ticket.paymentReference || '—'}</td><td>{ticket.status === 'UNISSUED' ? <button className="small-primary" onClick={() => { setActivationTicket(ticket.ticketNumber); setActionError(''); }}>Activate</button> : ticket.status === 'ACTIVE' ? <button className="small-danger" onClick={() => onCancel(ticket.ticketNumber)}>Cancel</button> : <span className="muted">{ticket.status === 'REDEEMED' ? `Scanned ${formatDate(ticket.redeemedAt)}` : '—'}</span>}</td></tr>)}
           {!filtered.length && <tr><td colSpan="7"><div className="empty-state compact"><strong>No matching tickets</strong><p>Import a batch or change the filters.</p></div></td></tr>}
         </tbody></table></div>
       </section>
