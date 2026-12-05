@@ -1,14 +1,15 @@
+# Static sites are free; no compute plan is required.
+# Set VITE_API_BASE_URL to the deployed backend HTTPS URL at creation.
 services:
   - type: web
-    name: nexora-ticketing-web
+    name: nexora-ticket-ui
     runtime: static
-    region: singapore
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
 
     envVars:
       - key: VITE_API_BASE_URL
-        value: https://nexora-ticketing-api.onrender.com
+        sync: false
     routes:
       - type: rewrite
         source: /*
