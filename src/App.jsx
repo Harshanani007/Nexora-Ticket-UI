@@ -39,7 +39,7 @@ function formatDate(value) {
 }
 
 function money(value) {
-  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(value || 0));
 }
 
 function StatusPill({ status }) {
@@ -166,11 +166,15 @@ function StatCard({ label, value, hint, accent, icon }) {
   return <div className={`stat-card ${accent}`}><div className="stat-top"><span>{label}</span><b>{icon}</b></div><strong>{value}</strong><small>{hint}</small></div>;
 }
 
-function TicketInventory({ tickets, onRefresh, onImport, onActivate, onCancel, onDelete, canDelete, importing, onExport }) {
+function TicketInventory({ tickets, onRefresh, onImport, onActivate, onCancel, onDelete, onPriceChange, canDelete, importing, onExport }) {
   const [file, setFile] = useState(null);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('ALL');
   const [activationTicket, setActivationTicket] = useState('');
+  const [priceTicket, setPriceTicket] = useState(null);
+  const [sellingPrice, setSellingPrice] = useState('');
+  const [priceReason, setPriceReason] = useState('');
+  const [savingPrice, setSavingPrice] = useState(false);
   const [paymentReference, setPaymentReference] = useState('');
   const [showImport, setShowImport] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -242,6 +246,31 @@ function TicketInventory({ tickets, onRefresh, onImport, onActivate, onCancel, o
     }
   }
 
+  function openPrice(ticket) {
+    setActivationTicket('');
+    setPriceTicket(ticket);
+    setSellingPrice(String(ticket.sellingPriceInr ?? ticket.faceValueInr));
+    setPriceReason('');
+    setActionError('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function priceSubmit(event) {
+    event.preventDefault();
+    if (!priceTicket || savingPrice) return;
+    setActionError('');
+    if (!/^\d+(\.\d{1,2})?$/.test(sellingPrice.trim()) || !priceReason.trim()) {
+      setActionError('Enter a valid non-negative price and a reason.');
+      return;
+    }
+    setSavingPrice(true);
+    try {
+      await onPriceChange(priceTicket.ticketNumber, sellingPrice.trim(), priceReason.trim());
+      setPriceTicket(null);
+    } catch (err) { setActionError(err.message); }
+    finally { setSavingPrice(false); }
+  }
+
   async function activateSubmit(event) {
     event.preventDefault();
     try {
@@ -269,7 +298,13 @@ function TicketInventory({ tickets, onRefresh, onImport, onActivate, onCancel, o
         <div className="notice-line">Imported tickets remain <b>UNISSUED</b>. Activate a ticket only after the counter has confirmed payment.</div>
       </section>}
 
-      {activationTicket && <section className="panel activate-panel"><div className="panel-heading"><div><h2>Activate {activationTicket}</h2><p>Confirm that payment has been received before activation.</p></div><button className="quiet-button" onClick={() => setActivationTicket('')}>✕</button></div>
+      {priceTicket && <section className="panel activate-panel price-editor"><div className="panel-heading"><div><h2>Edit selling price</h2><p className="mono">{priceTicket.ticketNumber}</p></div><button className="quiet-button" disabled={savingPrice} onClick={() => setPriceTicket(null)}>✕</button></div>
+        <div className="price-summary"><div><small>Original price</small><strong>{money(priceTicket.faceValueInr)}</strong></div><div><small>New selling price</small><strong>{sellingPrice.trim() !== '' && Number.isFinite(Number(sellingPrice)) ? money(Number(sellingPrice)) : '—'}</strong></div><div><small>Discount / adjustment</small><strong>{sellingPrice.trim() !== '' && Number.isFinite(Number(sellingPrice)) ? money(Number(priceTicket.faceValueInr) - Number(sellingPrice)) : '—'}</strong></div></div>
+        <form className="activation-form price-form" onSubmit={priceSubmit}><label>Selling price (INR)<input type="number" min="0" max="9999999999.99" step="0.01" value={sellingPrice} onChange={e => setSellingPrice(e.target.value)} required disabled={savingPrice} /></label><label>Reason / discount note<input value={priceReason} onChange={e => setPriceReason(e.target.value)} placeholder="e.g. ₹100 promotional discount" maxLength={200} required disabled={savingPrice} /></label><button type="submit" className="primary-button" disabled={savingPrice}>{savingPrice ? 'Saving…' : 'Save price'}</button></form>
+        <div className="notice-line">Price is per guest QR record. For a couple, adjust both guest records to reach the intended total. Original price and QR credentials are preserved. Price locks after activation.</div>
+      </section>}
+
+      {activationTicket && <section className="panel activate-panel"><div className="panel-heading"><div><h2>Activate {activationTicket}</h2><p>Confirm payment of <b>{money(tickets.find(t => t.ticketNumber === activationTicket)?.sellingPriceInr ?? tickets.find(t => t.ticketNumber === activationTicket)?.faceValueInr ?? 0)}</b> before activation.</p></div><button className="quiet-button" onClick={() => setActivationTicket('')}>✕</button></div>
         <form className="activation-form" onSubmit={activateSubmit}><label>Payment reference / counter note<input value={paymentReference} onChange={e => setPaymentReference(e.target.value)} placeholder="e.g. CASH-COUNTER-01 or UPI reference" /></label><button className="primary-button">Confirm payment & activate</button></form>
       </section>}
       {actionError && <div className="inline-error wide-error">{actionError}</div>}
@@ -280,8 +315,8 @@ function TicketInventory({ tickets, onRefresh, onImport, onActivate, onCancel, o
           <div className="super-delete-copy"><span className="super-role-tag">SUPER ADMIN</span><div><strong>Inventory maintenance</strong><small>{selectedTickets.length} selected · {eligible.length} eligible. Cancel active tickets first.</small></div></div>
           <div className="super-delete-actions"><button className="secondary-button" disabled={!eligible.length || deleting} onClick={toggleAll}>{allSelected ? 'Clear selection' : 'Select all matching'}</button><button className="delete-selected-button" disabled={!selectedTickets.length || deleting} onClick={deleteSelected}>{deleting ? 'Deleting…' : `Delete selected (${selectedTickets.length})`}</button></div>
         </div>}
-        <div className="table-wrap"><table><thead><tr>{canDelete && <th className="selection-column"><input ref={selectAllRef} type="checkbox" aria-label="Select all eligible matching tickets" checked={allSelected} disabled={!eligible.length || deleting} onChange={toggleAll} /></th>}<th>Ticket number</th><th>Type</th><th>Face value</th><th>Status</th><th>Payment reference</th><th>Entry / action</th></tr></thead><tbody>
-          {filtered.map(ticket => <tr key={ticket.ticketNumber} className={canDelete && selected.has(ticket.ticketNumber) && ticket.status !== 'ACTIVE' ? 'selected-row' : ''}>{canDelete && <td className="selection-column"><input type="checkbox" aria-label={`Select ${ticket.ticketNumber}`} checked={selected.has(ticket.ticketNumber) && ticket.status !== 'ACTIVE'} disabled={ticket.status === 'ACTIVE' || deleting} onChange={() => toggleTicket(ticket.ticketNumber)} /></td>}<td><strong className="mono">{ticket.ticketNumber}</strong><small>{ticket.batchId}</small></td><td>{ticket.ticketType}</td><td>{money(ticket.faceValueInr)}</td><td><StatusPill status={ticket.status} /></td><td>{ticket.paymentReference || '—'}</td><td>{ticket.status === 'UNISSUED' ? <button className="small-primary" onClick={() => { setActivationTicket(ticket.ticketNumber); setActionError(''); }}>Activate</button> : ticket.status === 'ACTIVE' ? <button className="small-danger" onClick={() => onCancel(ticket.ticketNumber)}>Cancel</button> : <span className="muted">{ticket.status === 'REDEEMED' ? `Scanned ${formatDate(ticket.redeemedAt)}` : '—'}</span>}</td></tr>)}
+        <div className="table-wrap"><table><thead><tr>{canDelete && <th className="selection-column"><input ref={selectAllRef} type="checkbox" aria-label="Select all eligible matching tickets" checked={allSelected} disabled={!eligible.length || deleting} onChange={toggleAll} /></th>}<th>Ticket number</th><th>Type</th><th>Price / selling price</th><th>Status</th><th>Payment reference</th><th>Entry / action</th></tr></thead><tbody>
+          {filtered.map(ticket => <tr key={ticket.ticketNumber} className={canDelete && selected.has(ticket.ticketNumber) && ticket.status !== 'ACTIVE' ? 'selected-row' : ''}>{canDelete && <td className="selection-column"><input type="checkbox" aria-label={`Select ${ticket.ticketNumber}`} checked={selected.has(ticket.ticketNumber) && ticket.status !== 'ACTIVE'} disabled={ticket.status === 'ACTIVE' || deleting} onChange={() => toggleTicket(ticket.ticketNumber)} /></td>}<td><strong className="mono">{ticket.ticketNumber}</strong><small>{ticket.batchId}</small></td><td>{ticket.ticketType}</td><td><strong>{money(ticket.sellingPriceInr ?? ticket.faceValueInr)}</strong>{Number(ticket.sellingPriceInr ?? ticket.faceValueInr) !== Number(ticket.faceValueInr) && <small>Original: {money(ticket.faceValueInr)}<br />{Number(ticket.sellingPriceInr) < Number(ticket.faceValueInr) ? 'Discount: ' + money(Number(ticket.faceValueInr) - Number(ticket.sellingPriceInr)) : 'Price adjusted'}</small>}{ticket.priceChangeReason && <small title={ticket.priceChangeReason}>{ticket.priceChangeReason}</small>}{ticket.status === 'UNISSUED' && <button className="price-edit-button" onClick={() => openPrice(ticket)}>Edit price</button>}</td><td><StatusPill status={ticket.status} /></td><td>{ticket.paymentReference || '—'}</td><td>{ticket.status === 'UNISSUED' ? <button className="small-primary" onClick={() => { setPriceTicket(null); setActivationTicket(ticket.ticketNumber); setActionError(''); }}>Activate</button> : ticket.status === 'ACTIVE' ? <button className="small-danger" onClick={() => onCancel(ticket.ticketNumber)}>Cancel</button> : <span className="muted">{ticket.status === 'REDEEMED' ? `Scanned ${formatDate(ticket.redeemedAt)}` : '—'}</span>}</td></tr>)}
           {!filtered.length && <tr><td colSpan={canDelete ? 7 : 6}><div className="empty-state compact"><strong>No matching tickets</strong><p>Import a batch or change the filters.</p></div></td></tr>}
         </tbody></table></div>
       </section>
@@ -491,6 +526,14 @@ export default function App() {
     await refreshAll();
   }
 
+  async function changeTicketPrice(ticketNumber, sellingPriceInr, reason) {
+    await apiRequest(`/api/admin/tickets/${encodeURIComponent(ticketNumber)}/price`, auth, {
+      method: 'POST', body: JSON.stringify({ sellingPriceInr, reason })
+    });
+    setToast(`${ticketNumber} selling price updated.`);
+    await refreshAll();
+  }
+
   async function cancelTicket(ticketNumber) {
     if (!window.confirm(`Cancel ${ticketNumber}? It will no longer be accepted at the gate.`)) return;
     try {
@@ -540,7 +583,7 @@ export default function App() {
         <header className="topbar"><div className="mobile-brand">NEXORA <span>OPERATIONS</span></div><div className="breadcrumb">Event operations <span>/</span> <b>{pageTitle}</b></div><div className="topbar-right"><span className="secure-tag">● SECURE SESSION</span><div className="top-avatar">{auth.username.slice(0, 1).toUpperCase()}</div></div></header>
         <div className="content-area">
           {view === 'dashboard' && isAdmin && <Dashboard dashboard={dashboard} onRefresh={() => refreshAll()} onExport={exportReport} />}
-          {view === 'tickets' && isAdmin && <TicketInventory tickets={tickets} onRefresh={loadTickets} onImport={importBatch} onActivate={activateTicket} onCancel={cancelTicket} onDelete={deleteTickets} canDelete={isSuperAdmin} importing={importing} onExport={exportReport} />}
+          {view === 'tickets' && isAdmin && <TicketInventory tickets={tickets} onRefresh={loadTickets} onImport={importBatch} onActivate={activateTicket} onCancel={cancelTicket} onDelete={deleteTickets} onPriceChange={changeTicketPrice} canDelete={isSuperAdmin} importing={importing} onExport={exportReport} />}
           {view === 'scanner' && <Scanner auth={auth} onScanComplete={isAdmin ? loadDashboard : undefined} />}
           {loading && view === 'tickets' && <div className="loading-bar">Refreshing ticket inventory…</div>}
         </div>
